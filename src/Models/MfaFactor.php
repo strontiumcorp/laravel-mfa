@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use StrontiumCorp\LaravelMfa\Casts\Encrypted;
 use StrontiumCorp\LaravelMfa\Contracts\MultiFactorAuthenticatable;
 use StrontiumCorp\LaravelMfa\Enums\FactorType;
 use StrontiumCorp\LaravelMfa\Mfa;
@@ -52,8 +53,8 @@ class MfaFactor extends Model
     {
         return [
             'type' => FactorType::class,
-            'secret' => 'encrypted',
-            'destination' => 'encrypted',
+            'secret' => Encrypted::class,
+            'destination' => Encrypted::class,
             'last_totp_timestep' => 'integer',
             'confirmed_at' => 'datetime',
             'last_used_at' => 'datetime',

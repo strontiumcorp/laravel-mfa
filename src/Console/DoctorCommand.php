@@ -20,6 +20,8 @@ use StrontiumCorp\LaravelMfa\Enums\FactorType;
 use StrontiumCorp\LaravelMfa\Http\Middleware\EnsureMfaVerified;
 use StrontiumCorp\LaravelMfa\Mfa;
 use StrontiumCorp\LaravelMfa\Models\MfaFactor;
+use StrontiumCorp\LaravelMfa\Support\FactorRekeyer;
+use StrontiumCorp\LaravelMfa\Support\MfaEncrypter;
 use StrontiumCorp\LaravelMfa\Support\VerificationLifetime;
 use Throwable;
 
@@ -51,6 +53,7 @@ class DoctorCommand extends Command
         }
 
         $this->checkExpiryColumns();
+        $this->checkKeyRotation();
 
         foreach ($mfa->guards() as $guard) {
             $provider = config("auth.guards.{$guard}.provider");
@@ -401,6 +404,39 @@ class DoctorCommand extends Command
             if ($profile['on_expiry'] === 'logout' && ! Route::has('login')) {
                 $this->warn_("Lifetime profile [{$name}] logs out on expiry, but there is no [login] route — users are sent to routes.home");
             }
+        }
+    }
+
+    /**
+     * After an APP_KEY rotation (docs: "Rotating APP_KEY"): factors still
+     * encrypted under an old key break once it leaves APP_PREVIOUS_KEYS and
+     * MFA_PREVIOUS_KEYS, and an old key kept after nothing needs it still
+     * verifies old MFA data.
+     */
+    private function checkKeyRotation(): void
+    {
+        foreach (MfaEncrypter::invalidPreviousKeys() as $position) {
+            $this->check("MFA_PREVIOUS_KEYS entry {$position} is a valid key for app.cipher", false, 'it is ignored; use the old APP_KEY exactly as it was (base64:…)');
+        }
+
+        $result = $this->safelyGet(fn () => app(FactorRekeyer::class)->run(write: false));
+
+        if (! is_array($result)) {
+            return; // tables are checked above
+        }
+
+        if ($result['rekey'] > 0) {
+            $this->warn_("{$result['rekey']} factor(s) are encrypted under an old APP_KEY — run php artisan mfa:rekey before that key leaves APP_PREVIOUS_KEYS and MFA_PREVIOUS_KEYS");
+        }
+
+        if ($result['failed'] !== []) {
+            $this->warn_(count($result['failed'])." factor(s) can't be decrypted with APP_KEY, APP_PREVIOUS_KEYS or MFA_PREVIOUS_KEYS — add the key they were encrypted with to MFA_PREVIOUS_KEYS, or those users must set them up again (mfa:rekey lists them)");
+        }
+
+        $keys = count(MfaEncrypter::configuredPreviousKeys());
+
+        if ($keys > 0 && $result['rekey'] === 0 && $result['failed'] === []) {
+            $this->warn_("MFA_PREVIOUS_KEYS holds {$keys} key(s) no factor needs — they still accept recovery codes made before the rotation; remove them once those may stop working (whoever has such a key can still check old MFA data)");
         }
     }
 

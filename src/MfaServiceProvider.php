@@ -202,6 +202,7 @@ class MfaServiceProvider extends ServiceProvider
             Console\StatusCommand::class,
             Console\ResetCommand::class,
             Console\EnrollmentLinkCommand::class,
+            Console\RekeyCommand::class,
         ]);
 
         AboutCommand::add('MFA', fn () => [

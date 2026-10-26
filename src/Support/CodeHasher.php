@@ -11,7 +11,8 @@ use RuntimeException;
  * HMAC (not bcrypt) is the right tool here: the inputs are short-lived or
  * high-entropy, attempts are rate limited, and a deterministic hash lets us
  * look recovery codes up by index instead of scanning rows. The key is
- * derived from APP_KEY, and APP_PREVIOUS_KEYS keep working after rotation.
+ * derived from APP_KEY; hashes made under APP_PREVIOUS_KEYS or
+ * mfa.previous_keys still verify after a rotation, new ones use APP_KEY.
  */
 final class CodeHasher
 {
@@ -37,9 +38,10 @@ final class CodeHasher
     public static function fromConfig(Repository $config): self
     {
         $previous = $config->get('app.previous_keys', []);
+        $mfaPrevious = $config->get('mfa.previous_keys', []);
 
         // Equivalent mutant(s): a missing key is filtered out and fails the same way.
-        return new self([(string) $config->get('app.key'), ...(is_array($previous) ? $previous : [])]); // @pest-mutate-ignore: RemoveStringCast
+        return new self(array_values(array_unique([(string) $config->get('app.key'), ...(is_array($previous) ? $previous : []), ...(is_array($mfaPrevious) ? $mfaPrevious : [])]))); // @pest-mutate-ignore: RemoveStringCast
     }
 
     public function hash(string $code, string $scope = ''): string

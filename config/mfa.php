@@ -48,6 +48,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Previous keys (APP_KEY rotation)
+    |--------------------------------------------------------------------------
+    |
+    | Old APP_KEYs that may still read existing MFA data after they left
+    | APP_PREVIOUS_KEYS: they decrypt TOTP secrets and destinations, and
+    | verify recovery codes, trusted browsers and codes hashed under them.
+    | Nothing new is ever encrypted or hashed with them. Comma-separated, like
+    | APP_PREVIOUS_KEYS. After a rotation, run `php artisan mfa:rekey`; see
+    | "Rotating APP_KEY" in docs/configuration.md.
+    |
+    */
+
+    'previous_keys' => array_values(array_filter(explode(',', (string) env('MFA_PREVIOUS_KEYS', '')))),
+
+    /*
+    |--------------------------------------------------------------------------
     | Enforcement
     |--------------------------------------------------------------------------
     |
