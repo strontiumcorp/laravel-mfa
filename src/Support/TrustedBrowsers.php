@@ -163,11 +163,40 @@ final class TrustedBrowsers
             return false;
         }
 
-        $browser->forceFill(['last_used_at' => now()])->save();
+        $browser->forceFill(['last_used_at' => now(), ...$this->rekeyed($request, $user, $guard, $browser, $cookie)])->save();
         $this->mfa->markVerified($request, $user, null, ['via' => 'trusted_browser', 'trusted_browser_id' => $browser->getKey()]);
         $this->remember($request, $guard, $user, $browser);
 
         return true;
+    }
+
+    /**
+     * After an APP_KEY rotation: a browser trusted under an old key (its
+     * cookie name, token hash or password binding) moves to the current key
+     * on its next use, keeping its expiry, so it stays trusted once the old
+     * key is retired. Its cookie is issued again too: Laravel encrypts
+     * cookies with APP_KEY, so the old one is unreadable once the old key
+     * leaves APP_PREVIOUS_KEYS. Returns the columns to update.
+     *
+     * @param  array{name: string, token: string}  $cookie
+     * @return array{token_hash?: string, password_hash?: string}
+     */
+    private function rekeyed(Request $request, MultiFactorAuthenticatable $user, string $guard, MfaTrustedBrowser $browser, array $cookie): array
+    {
+        $tokenHash = $this->hasher->hash($cookie['token'], self::SCOPE);
+        $passwordHash = $this->passwordHash($user);
+        $current = $this->cookieName($guard, $user);
+
+        if ($cookie['name'] === $current && hash_equals($tokenHash, $browser->token_hash) && hash_equals($passwordHash, $browser->password_hash)) {
+            return [];
+        }
+
+        // Whole minutes left, from timestamps (Carbon 2 truncates diffs).
+        $minutes = max(1, intdiv($browser->expires_at->getTimestamp() - now()->getTimestamp(), 60));
+        Cookie::queue(Cookie::forget($cookie['name'], config('session.path'), config('session.domain')));
+        Cookie::queue($this->cookie($guard, $user, $cookie['token'], $minutes));
+
+        return ['token_hash' => $tokenHash, 'password_hash' => $passwordHash];
     }
 
     /**
